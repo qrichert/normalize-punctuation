@@ -23,9 +23,14 @@ Arguments:
   [PATH ...]  Markdown files or directories to scan [default: current directory]
 
 Options:
+      --check      Exit with status 1 if changes are needed, without writing files.
   -h, --help       Show this message and exit.
   -V, --version    Show the version and exit.
 ```
+
+Use `normalize-punctuation --check` in CI to list files that need
+normalization without changing them. It exits with status 0 when all
+files are clean. Use `--` before a path that looks like an option.
 
 ## Current replacements
 

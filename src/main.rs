@@ -16,8 +16,18 @@ macro_rules! plural {
 fn main() -> ExitCode {
     let start = Instant::now();
 
+    let mut check = false;
     let mut paths = Vec::new();
-    for arg in env::args().skip(1) {
+    let mut args = env::args().skip(1);
+    while let Some(arg) = args.next() {
+        if arg == "--" {
+            paths.extend(args.map(PathBuf::from));
+            break;
+        }
+        if arg == "--check" {
+            check = true;
+            continue;
+        }
         if arg == "-h" || arg == "--help" {
             print!("{}", help_message());
             return ExitCode::SUCCESS;
@@ -53,7 +63,7 @@ Please provide a directory or a file as argument.
         nb_files.fetch_add(1, Ordering::Relaxed);
 
         if BUFFER
-            .with_borrow_mut(|buffer| normalize_file(buffer, p))
+            .with_borrow_mut(|buffer| normalize_file(buffer, p, check))
             .is_err()
         {
             eprintln!("{}", utils::path_relative_to_cwd(p).display());
@@ -64,8 +74,9 @@ Please provide a directory or a file as argument.
     let nb_files = nb_files.into_inner();
     let nb_modified = nb_modified.into_inner();
 
+    let action = if check { "would modify" } else { "modified" };
     println!(
-        "Scanned {nb_files} file{}, modified {nb_modified}. ({:.3}s)",
+        "Scanned {nb_files} file{}, {action} {nb_modified}. ({:.3}s)",
         plural!(nb_files),
         start.elapsed().as_secs_f64()
     );
@@ -88,6 +99,7 @@ Arguments:
   [PATH ...]  Markdown files or directories to scan [default: current directory]
 
 Options:
+      --check      Exit with status 1 if changes are needed, without writing files.
   -h, --help       Show this message and exit.
   -V, --version    Show the version and exit.
 ",
@@ -104,14 +116,16 @@ fn get_cwd() -> Option<PathBuf> {
     env::current_dir().ok()
 }
 
-fn normalize_file(buffer: &mut String, path: &Path) -> Result<(), ()> {
+fn normalize_file(buffer: &mut String, path: &Path, check: bool) -> Result<(), ()> {
     if utils::read_to_string_buffer(buffer, path).is_err() {
         return Err(());
     }
 
     match normalize::normalize_str(buffer) {
         Some(normalized) => {
-            _ = fs::write(path, normalized);
+            if !check {
+                _ = fs::write(path, normalized);
+            }
             Err(())
         }
         None => Ok(()),
@@ -130,6 +144,7 @@ mod tests {
             "Usage: {} [OPTIONS] [PATH ...]",
             env!("CARGO_BIN_NAME")
         )));
+        assert!(message.contains("--check"));
         assert!(message.contains("-h, --help"));
         assert!(message.contains("-V, --version"));
     }

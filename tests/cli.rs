@@ -44,7 +44,7 @@ fn help_flags_print_help() {
                 .expect("stdout should be UTF-8")
                 .contains("Usage:")
         );
-        assert!(output.stderr.is_empty());
+        assert_eq!(output.stderr, b"");
     }
 }
 
@@ -62,7 +62,7 @@ fn version_flags_print_package_version() {
                 .expect("stdout should be UTF-8")
                 .contains(env!("CARGO_PKG_VERSION"))
         );
-        assert!(output.stderr.is_empty());
+        assert_eq!(output.stderr, b"");
     }
 }
 
@@ -89,6 +89,76 @@ fn normalizes_every_path_argument() {
         String::from_utf8(output.stdout)
             .expect("stdout should be UTF-8")
             .starts_with("Scanned 2 files, modified 1. (")
+    );
+}
+
+#[test]
+fn check_reports_changes_without_modifying_files() {
+    let temp_dir = TempDir::new();
+    let dirty = temp_dir.0.join("dirty.md");
+    let original = "“Needs normalization.”\n";
+    fs::write(&dirty, original).expect("dirty fixture should be written");
+    fs::write(temp_dir.0.join("clean.md"), "Already normalized.\n")
+        .expect("clean fixture should be written");
+
+    let output = Command::new(env!("CARGO_BIN_EXE_normalize-punctuation"))
+        .current_dir(&temp_dir.0)
+        .args(["dirty.md", "--check", "clean.md"])
+        .output()
+        .expect("normalize-punctuation should run");
+
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(
+        fs::read_to_string(dirty).expect("fixture should be readable"),
+        original
+    );
+    assert_eq!(output.stderr, b"dirty.md\n");
+    assert!(
+        output
+            .stdout
+            .starts_with(b"Scanned 2 files, would modify 1. (")
+    );
+}
+
+#[test]
+fn check_succeeds_in_a_clean_directory() {
+    let temp_dir = TempDir::new();
+    fs::write(temp_dir.0.join("clean.md"), "Already normalized.\n")
+        .expect("clean fixture should be written");
+
+    let output = Command::new(env!("CARGO_BIN_EXE_normalize-punctuation"))
+        .current_dir(&temp_dir.0)
+        .arg("--check")
+        .output()
+        .expect("normalize-punctuation should run");
+
+    assert!(output.status.success());
+    assert_eq!(output.stderr, b"");
+    assert!(
+        output
+            .stdout
+            .starts_with(b"Scanned 1 file, would modify 0. (")
+    );
+}
+
+#[test]
+fn paths_after_double_dash_are_not_options() {
+    let temp_dir = TempDir::new();
+    let directory = temp_dir.0.join("--check");
+    fs::create_dir(&directory).expect("directory should be created");
+    let path = directory.join("example.md");
+    fs::write(&path, "…").expect("fixture should be written");
+
+    let output = Command::new(env!("CARGO_BIN_EXE_normalize-punctuation"))
+        .current_dir(&temp_dir.0)
+        .args(["--", "--check"])
+        .output()
+        .expect("normalize-punctuation should run");
+
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(
+        fs::read_to_string(path).expect("fixture should be readable"),
+        "..."
     );
 }
 
